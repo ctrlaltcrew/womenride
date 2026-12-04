@@ -21,6 +21,11 @@
 - Add provider adapter interface for automated checks; do not hardwire an unapproved provider.
 - Add driver/vehicle approval gating.
 
+### Phase 2.2 — Driver verification backend
+- Implement local-only manual application submission, private document metadata, and audited admin decisions through database workflows.
+- Use mock documents only; defer real identity documents, eligibility-policy approval, provider integration, retention operations, and client/admin UI.
+- Keep driver approval separate from vehicle approval; both are required for matching.
+
 ## Milestone 3 — Ride request and offers
 - Define ride state machine and database constraints.
 - Implement request creation and service-zone validation.
