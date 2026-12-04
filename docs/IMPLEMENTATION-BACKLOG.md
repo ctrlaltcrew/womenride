@@ -1,0 +1,59 @@
+# Initial Engineering Backlog
+
+## Milestone 0 — Repository and tooling
+- Create Git repository and Flutter project.
+- Record Flutter/Dart versions and target platforms.
+- Add formatter, analyzer, lint rules and CI.
+- Add environment variable templates with placeholders only.
+- Add architecture decision log.
+
+## Milestone 1 — Supabase foundation
+- Create development Supabase project.
+- Enable PostGIS.
+- Create migrations for profiles, roles, verification, vehicles and service zones.
+- Configure Auth and profile creation.
+- Enable RLS and add tests for passenger/driver/admin access.
+- Create private storage buckets and policies.
+
+## Milestone 2 — Identity and driver onboarding
+- Build passenger and driver registration flows.
+- Build document submission and manual review queue.
+- Add provider adapter interface for automated checks; do not hardwire an unapproved provider.
+- Add driver/vehicle approval gating.
+
+## Milestone 3 — Ride request and offers
+- Define ride state machine and database constraints.
+- Implement request creation and service-zone validation.
+- Implement driver eligibility and proximity matching.
+- Implement offer creation, expiry, counteroffers and atomic passenger selection.
+- Add concurrency and authorization tests.
+
+## Milestone 4 — Live trip
+- Add driver availability and privacy-preserving location updates.
+- Add authorized realtime subscriptions.
+- Add arrival/start/complete workflows.
+- Add location permission and battery/network behavior.
+
+## Milestone 5 — Payments and safety
+- Cash payment recording.
+- Digital payment provider adapter and verified webhook.
+- Idempotent payment handling.
+- SOS incident workflow, support queue and escalation testing.
+- Trusted contact sharing with consent and expiry.
+
+## Milestone 6 — Pilot readiness
+- Admin dashboard and audit trail.
+- Operational runbooks and support staffing.
+- Privacy/retention policy and legal review.
+- Security review and penetration testing.
+- Device testing, network failure tests and pilot acceptance tests.
+- Verify mapping/payment/identity provider commercial terms and production limits.
+
+## Definition of done for each task
+- Acceptance criteria met.
+- Tests added or updated.
+- Formatter and analyzer pass.
+- Security and RLS implications reviewed.
+- Migration is reversible where practical and has a tested rollback plan.
+- No secrets or unrelated changes.
+- Agent reports changed files, commands, results and open risks.
