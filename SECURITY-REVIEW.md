@@ -52,3 +52,18 @@ The reviewed SQL does not implement a trusted ride-transition/offer-selection wo
 - `supabase db reset --local`
 - `supabase test db --local` — passed, 69/69 pgTAP assertions
 - `supabase db lint --local --schema public,app_security` — passed, no schema errors
+
+## Phase 2.3 — Secure ride-request creation
+
+**Finding 2 — FIXED (in the current working tree):** authenticated clients previously had direct `INSERT` and `UPDATE` privileges on `public.rides`. The passenger insert policy and trigger validated only part of the row and did not require approved passenger verification, allowing callers to bypass trusted request creation and supply fields such as timestamps.
+
+**Remediation:** direct authenticated ride writes and their RLS write policies were removed. The new authenticated-only `SECURITY DEFINER` RPC derives the passenger from `auth.uid()`, locks and checks the approved/non-suspended profile, validates coordinates, distance and active service-zone membership, validates the requested vehicle and payment enums, and creates the `REQUESTED` ride plus its append-only creation event in one transaction. Idempotency retries return the existing ride only for an identical payload. A partial unique index enforces one nonterminal active request/ride per passenger.
+
+Fare ceilings use PostGIS straight-line distance rounded up to whole kilometres and integer-paisa base/per-kilometre rates per city and vehicle type. The migration creates the private `ride_fare_tariffs` setting with an empty object; **no real rates are configured**. Ride creation intentionally fails closed until approved Islamabad and Rawalpindi rates are entered. This distance is not a road-route estimate.
+
+**Local verification:**
+- `supabase migration up --local` applied `20261212000100_secure_ride_request_creation.sql`; no database reset was run.
+- `supabase test db --local` passed all five pgTAP files (206 assertions).
+- `supabase db lint --local --schema public,app_security` passed with no schema errors.
+- Two separate local sessions making the same request concurrently returned the same ride UUID and persisted one ride. Two sessions using different keys for one passenger produced one ride and rejected the other request with SQLSTATE `55000`.
+- The synthetic concurrency users, rides and event rows were removed; the append-only trigger was restored and the tariff setting returned to `{}`.

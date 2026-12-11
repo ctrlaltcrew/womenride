@@ -33,6 +33,14 @@
 - Implement offer creation, expiry, counteroffers and atomic passenger selection.
 - Add concurrency and authorization tests.
 
+### Phase 2.3 — Secure ride-request creation
+- Create passenger ride requests through an authenticated, narrowly scoped database RPC; remove direct client ride writes.
+- Require approved passenger verification and a non-suspended account; verified drivers may request rides when also passenger-approved.
+- Validate coordinates, a 50-metre minimum separation, active service-zone membership (including its boundary), and the configured city/vehicle fare ceiling.
+- Calculate the ceiling from PostGIS straight-line distance and server-configured base/per-kilometre integer-paisa tariffs; fail closed until approved rates are configured.
+- Store cash or digital payment preference only; payment processing and driver matching remain out of scope.
+- Enforce idempotent retries and one active ride/request per passenger; write the creation event transactionally.
+
 ## Milestone 4 — Live trip
 - Add driver availability and privacy-preserving location updates.
 - Add authorized realtime subscriptions.

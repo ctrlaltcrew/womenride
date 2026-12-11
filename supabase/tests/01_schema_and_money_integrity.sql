@@ -89,6 +89,7 @@ select is(
 insert into auth.users (id, email)
 values
   ('11111111-1111-1111-1111-111111111111', 'passenger1@test.local'),
+  ('44444444-4444-4444-4444-444444444444', 'passenger2@test.local'),
   ('22222222-2222-2222-2222-222222222222', 'driver1@test.local'),
   ('33333333-3333-3333-3333-333333333333', 'driver2@test.local');
 
@@ -241,7 +242,7 @@ select throws_ok(
       proposed_fare_paisa, final_fare_paisa, status, idempotency_key
     )
     values (
-      '11111111-1111-1111-1111-111111111111',
+      '44444444-4444-4444-4444-444444444444',
       '22222222-2222-2222-2222-222222222222',
       'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1',
       (select id from public.service_zones where code = 'isb-core'),

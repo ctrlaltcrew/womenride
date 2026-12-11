@@ -3,7 +3,7 @@ create extension if not exists pgtap with schema extensions;
 begin;
 set local search_path = public, extensions;
 
-select plan(49);
+select plan(50);
 
 -- Helper to impersonate a Supabase JWT caller inside this transaction.
 create or replace function pg_temp.act_as(
@@ -44,6 +44,8 @@ insert into auth.users (id, email)
 values
   ('10000000-0000-0000-0000-000000000001', 'passenger_a@test.local'),
   ('10000000-0000-0000-0000-000000000002', 'passenger_b@test.local'),
+  ('10000000-0000-0000-0000-000000000003', 'passenger_c@test.local'),
+  ('10000000-0000-0000-0000-000000000004', 'passenger_d@test.local'),
   ('20000000-0000-0000-0000-000000000001', 'driver_verified@test.local'),
   ('20000000-0000-0000-0000-000000000002', 'driver_unverified@test.local'),
   ('20000000-0000-0000-0000-000000000003', 'driver_suspended@test.local'),
@@ -187,7 +189,7 @@ insert into public.rides (
 )
 values (
   '80000000-0000-0000-0000-000000000002',
-  '10000000-0000-0000-0000-000000000001',
+  '10000000-0000-0000-0000-000000000003',
   (select id from public.service_zones where code = 'isb-core'),
   'car',
   extensions.ST_SetSRID(extensions.ST_MakePoint(73.0479, 33.6844), 4326)::extensions.geography,
@@ -378,7 +380,12 @@ reset role;
 
 -- 8. Direct client tampering on rides, out-of-zone pickup, payments, and notifications is blocked.
 select pg_temp.act_as('authenticated', '10000000-0000-0000-0000-000000000001');
-update public.rides set status = 'PAYMENT_SETTLED', final_fare_paisa = 1 where id = '80000000-0000-0000-0000-000000000001';
+select throws_ok(
+  $$update public.rides set status = 'PAYMENT_SETTLED', final_fare_paisa = 1 where id = '80000000-0000-0000-0000-000000000001'$$,
+  '42501',
+  null,
+  'Passenger cannot directly update protected ride fields'
+);
 select is(
   (select status::text || ':' || final_fare_paisa::text from public.rides where id = '80000000-0000-0000-0000-000000000001'),
   'RIDE_COMPLETED:40000',
@@ -409,9 +416,9 @@ select throws_ok(
       'idem-lahore-out-of-zone'
     )
   $$,
-  '23514',
+  '42501',
   null,
-  'Passenger cannot create a ride whose pickup falls outside the selected active service zone'
+  'Passenger cannot bypass the ride-request RPC with a direct out-of-zone INSERT'
 );
 select pg_temp.act_as('authenticated', '20000000-0000-0000-0000-000000000001');
 select throws_ok(
@@ -480,7 +487,7 @@ select lives_ok(
     )
     values (
       '80000000-0000-0000-0000-000000000003',
-      '10000000-0000-0000-0000-000000000001',
+      '10000000-0000-0000-0000-000000000004',
       (select id from public.service_zones where code = 'isb-core'),
       'car',
       extensions.ST_SetSRID(extensions.ST_MakePoint(73.0479, 33.6844), 4326)::extensions.geography,
