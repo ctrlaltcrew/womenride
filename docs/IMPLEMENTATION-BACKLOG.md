@@ -41,6 +41,16 @@
 - Store cash or digital payment preference only; payment processing and driver matching remain out of scope.
 - Enforce idempotent retries and one active ride/request per passenger; write the creation event transactionally.
 
+### Phase 2.4 — Secure passenger verification
+- Implemented a manual passenger-verification lifecycle with separate passenger and driver status, preserved application history, admin decisions, and transactional audit events.
+- Added private passenger-document metadata and ownership-aware Storage paths, trusted byte-signature/size validation bound to a reserved server-side copy, and an audited 60-second administrator download URL workflow.
+- Added database and concurrency security tests. The passenger policy remains disabled by default; real-document collection is blocked until eligibility, evidence requirements, privacy notice, retention/deletion policy, and operational handling are approved.
+- Added a small follow-up migration to preserve the originating policy version on all administrator decision audit events; applied incrementally without a reset.
+- Added a follow-up hardening migration and validation-Edge-Function tests after an independent review identified a validation/attachment race. The migration has been applied incrementally to the local database.
+- Latest local validation: all 6 pgTAP files passed (276 assertions) and database lint reported no schema errors. The concurrency harness currently fails because it records a receipt without first reserving the server-side path; its cleanup restored the passenger policy to disabled. Deno Edge Function tests remain unrun because Deno is unavailable.
+- No government identity verification, AI-based identity/gender inference, paid provider, Flutter flow, or admin UI is implemented.
+- Remaining before launch: approve lawful eligibility and minimum evidence requirements; approve and implement retention/deletion operations; complete independent security review; implement Flutter and authorized admin workflows; run the Edge Function tests in a Deno-enabled environment.
+
 ## Milestone 4 — Live trip
 - Add driver availability and privacy-preserving location updates.
 - Add authorized realtime subscriptions.

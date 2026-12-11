@@ -11,7 +11,7 @@ select ok(
   'PostGIS extension is installed'
 );
 
--- 2. All 19 expected tables exist in public schema.
+-- 2. All expected tables exist in public schema.
 select is(
   (
     select count(*)::integer
@@ -21,6 +21,7 @@ select is(
         'profiles',
         'identity_verifications',
         'driver_documents',
+        'passenger_documents',
         'vehicles',
         'rides',
         'ride_offers',
@@ -39,11 +40,11 @@ select is(
         'platform_settings'
       )
   ),
-  19,
-  'All 19 expected core tables exist in public schema'
+  20,
+  'All 20 expected tables exist in public schema'
 );
 
--- 3. RLS is enabled on all 19 public tables.
+-- 3. RLS is enabled on all 20 public tables.
 select is(
   (
     select count(*)::integer
@@ -53,8 +54,8 @@ select is(
       and c.relkind = 'r'
       and c.relrowsecurity = true
   ),
-  19,
-  'RLS is enabled on all 19 public tables'
+  20,
+  'RLS is enabled on all 20 public tables'
 );
 
 -- 4. Private identity-documents bucket exists and is non-public.
