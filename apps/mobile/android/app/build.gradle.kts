@@ -5,6 +5,62 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseSigningEnvironment = mapOf(
+    "WOMENRIDE_ANDROID_KEYSTORE_PATH" to providers
+        .environmentVariable("WOMENRIDE_ANDROID_KEYSTORE_PATH")
+        .orNull
+        ?.takeIf { it.isNotBlank() },
+    "WOMENRIDE_ANDROID_KEYSTORE_PASSWORD" to providers
+        .environmentVariable("WOMENRIDE_ANDROID_KEYSTORE_PASSWORD")
+        .orNull
+        ?.takeIf { it.isNotBlank() },
+    "WOMENRIDE_ANDROID_KEY_ALIAS" to providers
+        .environmentVariable("WOMENRIDE_ANDROID_KEY_ALIAS")
+        .orNull
+        ?.takeIf { it.isNotBlank() },
+    "WOMENRIDE_ANDROID_KEY_PASSWORD" to providers
+        .environmentVariable("WOMENRIDE_ANDROID_KEY_PASSWORD")
+        .orNull
+        ?.takeIf { it.isNotBlank() },
+)
+val releaseKeystoreFile = releaseSigningEnvironment[
+    "WOMENRIDE_ANDROID_KEYSTORE_PATH"
+]?.let { file(it) }
+
+val validateReleaseSigning = tasks.register("validateReleaseSigning") {
+    doLast {
+        val missingVariables = releaseSigningEnvironment
+            .filterValues { it == null }
+            .keys
+
+        if (missingVariables.isNotEmpty()) {
+            throw GradleException(
+                "Release signing is not configured. Supply the required " +
+                    "protected environment variables: " +
+                    missingVariables.joinToString(),
+            )
+        }
+
+        if (releaseKeystoreFile?.isFile != true) {
+            throw GradleException(
+                "Release signing keystore path must point to an existing file.",
+            )
+        }
+    }
+}
+
+tasks.configureEach {
+    if (
+        name == "validateSigningRelease" ||
+        name == "packageRelease" ||
+        name == "packageReleaseBundle" ||
+        name == "bundleRelease" ||
+        name == "assembleRelease"
+    ) {
+        dependsOn(validateReleaseSigning)
+    }
+}
+
 android {
     namespace = "pk.womenride.women_ride"
     compileSdk = flutter.compileSdkVersion
@@ -30,11 +86,36 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = releaseSigningEnvironment[
+                "WOMENRIDE_ANDROID_KEYSTORE_PATH"
+            ]
+            val keystorePassword = releaseSigningEnvironment[
+                "WOMENRIDE_ANDROID_KEYSTORE_PASSWORD"
+            ]
+            val keyAlias = releaseSigningEnvironment["WOMENRIDE_ANDROID_KEY_ALIAS"]
+            val keyPassword = releaseSigningEnvironment[
+                "WOMENRIDE_ANDROID_KEY_PASSWORD"
+            ]
+
+            if (
+                keystorePath != null &&
+                keystorePassword != null &&
+                keyAlias != null &&
+                keyPassword != null
+            ) {
+                storeFile = requireNotNull(releaseKeystoreFile)
+                storePassword = keystorePassword
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }

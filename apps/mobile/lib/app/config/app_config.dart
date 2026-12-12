@@ -9,12 +9,16 @@ enum AppEnvironment {
   final String value;
 
   static AppEnvironment parse(String raw) {
+    final normalized = raw.trim().toLowerCase();
     for (final env in AppEnvironment.values) {
-      if (env.value == raw.trim().toLowerCase()) {
+      if (env.value == normalized) {
         return env;
       }
     }
-    return AppEnvironment.development;
+    throw FormatException(
+      'Unsupported APP_ENV. Expected development, staging, or production.',
+      raw,
+    );
   }
 }
 
@@ -58,12 +62,17 @@ class AppConfig {
   final String supabaseAnonKey;
   final String defaultLocaleCode;
 
-  /// True only when non-placeholder Supabase public client values are provided.
+  /// True when a supported Supabase URL and non-empty public client key exist.
   bool get isSupabaseConfigured {
     final uri = Uri.tryParse(supabaseUrl);
+    final scheme = uri?.scheme.toLowerCase();
+    final hasAllowedScheme = environment == AppEnvironment.production
+        ? scheme == 'https'
+        : scheme == 'http' || scheme == 'https';
+
     return supabaseAnonKey.isNotEmpty &&
         uri != null &&
-        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        hasAllowedScheme &&
         uri.host.isNotEmpty;
   }
 }

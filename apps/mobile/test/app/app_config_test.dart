@@ -13,10 +13,12 @@ void main() {
       expect(config.isSupabaseConfigured, isFalse);
     });
 
-    test('parses environment names safely and falls back to development', () {
+    test('parses supported environment names and rejects unknown values', () {
       expect(AppEnvironment.parse('staging'), AppEnvironment.staging);
       expect(AppEnvironment.parse('PRODUCTION'), AppEnvironment.production);
-      expect(AppEnvironment.parse('unknown'), AppEnvironment.development);
+      expect(AppEnvironment.parse('development'), AppEnvironment.development);
+      expect(() => AppEnvironment.parse('unknown'), throwsFormatException);
+      expect(() => AppEnvironment.parse(''), throwsFormatException);
     });
 
     test(
@@ -63,5 +65,30 @@ void main() {
         expect(configured.isSupabaseConfigured, isTrue);
       },
     );
+
+    test('requires HTTPS for production Supabase URLs', () {
+      const productionHttp = AppConfig(
+        environment: AppEnvironment.production,
+        supabaseUrl: 'http://example.supabase.co',
+        supabaseAnonKey: 'public-anon-placeholder',
+        defaultLocaleCode: 'en',
+      );
+      const productionHttps = AppConfig(
+        environment: AppEnvironment.production,
+        supabaseUrl: 'https://example.supabase.co',
+        supabaseAnonKey: 'public-anon-placeholder',
+        defaultLocaleCode: 'en',
+      );
+      const developmentHttp = AppConfig(
+        environment: AppEnvironment.development,
+        supabaseUrl: 'http://127.0.0.1:54321',
+        supabaseAnonKey: 'public-anon-placeholder',
+        defaultLocaleCode: 'en',
+      );
+
+      expect(productionHttp.isSupabaseConfigured, isFalse);
+      expect(productionHttps.isSupabaseConfigured, isTrue);
+      expect(developmentHttp.isSupabaseConfigured, isTrue);
+    });
   });
 }

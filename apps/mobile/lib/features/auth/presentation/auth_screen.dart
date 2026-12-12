@@ -69,15 +69,32 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           password: _passwordController.text,
         );
       }
-    } on AuthException {
+    } on AuthException catch (error) {
       if (mounted) {
-        setState(() => _errorMessage = strings.authOperationError);
+        setState(() => _errorMessage = _authErrorMessage(error, strings));
       }
     } finally {
       if (mounted) {
         setState(() => _isSubmitting = false);
       }
     }
+  }
+
+  String _authErrorMessage(AuthException error, AppStrings strings) {
+    if (error is AuthRetryableFetchException) {
+      return strings.authNetworkErrorMessage;
+    }
+
+    return switch (error.code) {
+      'invalid_credentials' ||
+      'invalid_grant' => strings.authInvalidCredentialsMessage,
+      'weak_password' => strings.authWeakPasswordMessage,
+      'email_not_confirmed' => strings.authEmailNotConfirmedMessage,
+      'over_email_send_rate_limit' ||
+      'over_request_rate_limit' ||
+      'too_many_requests' => strings.authRateLimitMessage,
+      _ => strings.authOperationError,
+    };
   }
 
   String? _validateEmail(String? value, AppStrings strings) {
@@ -219,7 +236,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
               const SizedBox(height: AppSpacing.md),
               StatusBanner(
                 title: strings.authErrorTitle,
-                body: strings.authOperationError,
+                body: _errorMessage!,
                 tone: StatusBannerTone.error,
               ),
             ],
@@ -237,6 +254,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   : strings.signInAction,
               onPressed: _isSubmitting ? null : () => _submit(strings),
             ),
+            if (_isSubmitting) ...[
+              const SizedBox(height: AppSpacing.md),
+              Semantics(
+                liveRegion: true,
+                label: strings.authInProgressMessage,
+                child: const LinearProgressIndicator(),
+              ),
+            ],
             const SizedBox(height: AppSpacing.sm),
             TextButton(
               onPressed: _isSubmitting

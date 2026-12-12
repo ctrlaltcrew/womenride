@@ -73,6 +73,18 @@ class AppStrings {
       'Your session could not be checked. Check your connection and try again.';
   String get authOperationError =>
       'We could not complete that account request. Check your details and try again.';
+  String get authInvalidCredentialsMessage =>
+      'The email or password is incorrect. Check them and try again.';
+  String get authWeakPasswordMessage =>
+      'Choose a stronger password and try again.';
+  String get authEmailNotConfirmedMessage =>
+      'Confirm your email address before signing in.';
+  String get authRateLimitMessage =>
+      'There have been too many attempts. Wait a little and try again.';
+  String get authNetworkErrorMessage =>
+      'We could not reach the account service. Check your connection and try again.';
+  String get authInProgressMessage =>
+      'Your account request is being submitted.';
   String get authErrorTitle => 'Account request failed';
   String get emailConfirmationTitle => 'Check your email';
   String get emailConfirmationMessage =>
