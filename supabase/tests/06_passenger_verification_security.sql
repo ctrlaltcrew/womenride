@@ -747,8 +747,99 @@ where bucket_id = 'identity-documents'
      where user_id = '63000000-0000-4000-8000-000000000002'
        and target_role = 'passenger') ||
     '/passenger/synthetic_identity_document/validated-ce000000-0000-4000-8000-000000000004.pdf';
-delete from app_security.passenger_document_validation_reservations
-where passenger_id = '63000000-0000-4000-8000-000000000002';
+
+select ok(
+  has_function_privilege(
+    'service_role',
+    'public.abort_passenger_document_validation(uuid,uuid,text,text)',
+    'EXECUTE'
+  )
+  and not has_function_privilege(
+    'authenticated',
+    'public.abort_passenger_document_validation(uuid,uuid,text,text)',
+    'EXECUTE'
+  )
+  and not has_function_privilege(
+    'anon',
+    'public.abort_passenger_document_validation(uuid,uuid,text,text)',
+    'EXECUTE'
+  ),
+  'Only the trusted validation service can abort an unattached validation reservation'
+);
+
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+set local role service_role;
+select throws_ok(
+  $$
+    select public.abort_passenger_document_validation(
+      '63000000-0000-4000-8000-000000000002',
+      (select id from public.identity_verifications
+       where user_id = '63000000-0000-4000-8000-000000000002'
+         and target_role = 'passenger'),
+      'synthetic_identity_document',
+      '63000000-0000-4000-8000-000000000002/' ||
+        (select id::text from public.identity_verifications
+         where user_id = '63000000-0000-4000-8000-000000000002'
+           and target_role = 'passenger') ||
+        '/passenger/synthetic_identity_document/' ||
+        'validated-ce000000-0000-4000-8000-000000000099.pdf/extra'
+    )
+  $$,
+  '22023',
+  null,
+  'Abort rejects a path that does not match the complete generated object key'
+);
+select is(
+  public.abort_passenger_document_validation(
+    '63000000-0000-4000-8000-000000000002',
+    (select id from public.identity_verifications
+     where user_id = '63000000-0000-4000-8000-000000000002'
+       and target_role = 'passenger'),
+    'synthetic_identity_document',
+    '63000000-0000-4000-8000-000000000002/' ||
+      (select id::text from public.identity_verifications
+       where user_id = '63000000-0000-4000-8000-000000000002'
+         and target_role = 'passenger') ||
+      '/passenger/synthetic_identity_document/validated-ce000000-0000-4000-8000-000000000099.pdf'
+  ),
+  true,
+  'Aborting a non-matching path is idempotent'
+);
+reset role;
+select set_config('request.jwt.claims', '{}', true);
+select is(
+  (select count(*)::integer from app_security.passenger_document_validation_reservations
+   where passenger_id = '63000000-0000-4000-8000-000000000002'),
+  1,
+  'Aborting a different path does not remove another active reservation'
+);
+
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+set local role service_role;
+select is(
+  public.abort_passenger_document_validation(
+    '63000000-0000-4000-8000-000000000002',
+    (select id from public.identity_verifications
+     where user_id = '63000000-0000-4000-8000-000000000002'
+       and target_role = 'passenger'),
+    'synthetic_identity_document',
+    '63000000-0000-4000-8000-000000000002/' ||
+      (select id::text from public.identity_verifications
+       where user_id = '63000000-0000-4000-8000-000000000002'
+         and target_role = 'passenger') ||
+      '/passenger/synthetic_identity_document/validated-ce000000-0000-4000-8000-000000000004.pdf'
+  ),
+  true,
+  'Aborting an unattached reservation releases it for immediate retry'
+);
+reset role;
+select set_config('request.jwt.claims', '{}', true);
+select is(
+  (select count(*)::integer from app_security.passenger_document_validation_reservations
+   where passenger_id = '63000000-0000-4000-8000-000000000002'),
+  0,
+  'Aborted unattached reservation is deleted'
+);
 
 select pg_temp.act_as('authenticated', '63000000-0000-4000-8000-000000000002');
 select pg_temp.prepare_passenger_document(
@@ -757,6 +848,27 @@ select pg_temp.prepare_passenger_document(
    where user_id = '63000000-0000-4000-8000-000000000002'
      and target_role = 'passenger')
 );
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+set local role service_role;
+select is(
+  public.abort_passenger_document_validation(
+    '63000000-0000-4000-8000-000000000002',
+    (select id from public.identity_verifications
+     where user_id = '63000000-0000-4000-8000-000000000002'
+       and target_role = 'passenger'),
+    'synthetic_identity_document',
+    '63000000-0000-4000-8000-000000000002/' ||
+      (select id::text from public.identity_verifications
+       where user_id = '63000000-0000-4000-8000-000000000002'
+         and target_role = 'passenger') ||
+      '/passenger/synthetic_identity_document/validated-ce000000-0000-4000-8000-000000000003.pdf'
+  ),
+  false,
+  'Aborting an already-attached validated document returns false without deleting it'
+);
+reset role;
+select pg_temp.act_as('authenticated', '63000000-0000-4000-8000-000000000002');
 select lives_ok(
   $$
     select public.submit_passenger_verification(

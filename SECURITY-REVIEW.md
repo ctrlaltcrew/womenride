@@ -70,7 +70,7 @@ Fare ceilings use PostGIS straight-line distance rounded up to whole kilometres 
 
 ## Phase 2.4 — Secure passenger verification
 
-**Status:** Work-in-progress checkpoint on `feature/phase-2.4-passenger-verification`; not merged or deployed. The Phase 2.4 migrations were applied incrementally to the local Supabase database; no reset was run. `apps/mobile/devtools_options.yaml` was excluded and left untouched.
+**Status:** Work-in-progress checkpoint on `feature/phase-2.4-passenger-verification`; not merged or deployed. The Phase 2.4 migrations were applied incrementally to the local Supabase database; no reset was run. `apps/mobile/devtools_options.yaml` was excluded and left untouched. Recovery follow-up verification was completed locally on 2026-12-12; passenger document collection remains disabled.
 
 ### Controls implemented
 
@@ -81,15 +81,15 @@ Fare ceilings use PostGIS straight-line distance rounded up to whole kilometres 
 - Passenger document metadata is RLS-protected. Files remain in the private `identity-documents` bucket under a passenger-specific path. Passenger uploads require an active pending application and configured document type; bytes are downloaded and checked server-side for allowed signatures, size, and SHA-256 before attachment. Submitted files cannot be replaced or deleted through the passenger workflow.
 - Administrator access to a reviewable document is authorized and audited in the database before the Edge Function creates a 60-second signed download URL. Responses are `no-store`; signed URLs and document bytes are not logged. The service-role key is used only server-side.
 - pgTAP covers role/metadata spoofing, direct-write restrictions, ownership isolation, missing evidence, status transitions, rejection/resubmission, suspension/reinstatement, audit writes, Storage access, and Phase 2.3 ride eligibility.
-- A local concurrency script covers concurrent application starts, submissions, conflicting admin decisions, active-application uniqueness, profile/application consistency, and audit counts using synthetic fixtures. It removes only its own local rows and restores the initially disabled policy.
+- A local concurrency script covers concurrent application starts, submissions, conflicting admin decisions, active-application uniqueness, profile/application consistency, and audit counts using synthetic fixtures. It reserves a server-generated document path before recording the validation receipt and removes only its own local rows while restoring the initially disabled policy.
 
 ### Verification
 
-- `supabase migration up --local` — passed; local database reported up to date after applying Phase 2.4.
-- `supabase test db --local` — passed, all 6 pgTAP files and 276 assertions.
-- `bash supabase/tests/passenger_verification_concurrency.sh` — currently fails because it records a validation receipt without first creating the reservation required by migration `20261212000400`; cleanup restored the policy to disabled and removed its synthetic users and object.
-- `node --test supabase/functions/_shared/passenger_documents.test.mjs` — passed, 10 tests.
-- `deno test supabase/functions/admin-passenger-document-url/index_test.ts` — not run: `deno` is not installed in the environment (`command not found`). The equivalent shared handler behaviors were exercised by the Node tests; this is not a substitute for the requested Deno run.
+- `supabase migration up --local` — passed; local database reported up to date, including migration `20261212000500_passenger_validation_failure_recovery.sql`. No reset was run.
+- `supabase test db --local` — passed, all 6 pgTAP files and 283 assertions.
+- `bash supabase/tests/passenger_verification_concurrency.sh` — passed concurrent starts, submissions, conflicting reviews, active-application uniqueness, status consistency, and audit idempotency.
+- `node --test supabase/functions/_shared/passenger_documents.test.mjs` — passed, 11 tests.
+- `denoland/deno:2.9.9` ran both Edge Function suites — passed, 7 tests total. Deno type-check and formatting checks passed for all 8 Edge Function files.
 - `supabase db lint --local --schema public,app_security` — passed, no schema errors.
 - `git diff --check` — passed.
 
@@ -97,7 +97,7 @@ Fare ceilings use PostGIS straight-line distance rounded up to whole kilometres 
 
 - **Critical launch blocker — no approved identity policy:** Manual review is not government authentication and must not be presented as NADRA or official verification. Do not collect real documents until the product owner and qualified local counsel approve lawful eligibility criteria, minimum evidence, privacy notice, purpose, access roles, and retention/deletion policy.
 - The implementation stores the configured `retention_delete_after` deadline, but no deletion worker or verified deletion process is included. The default-disabled gate must remain off until retention operations are implemented and tested.
-- Edge Runtime/Deno tests remain unverified in this environment. Run the exact Deno test command in a Deno-enabled environment before release.
+- Live Edge Runtime integration tests, rate limiting, and replacement of wildcard CORS remain outstanding before production.
 - No Flutter submission UX or admin dashboard is included. Do not enable collection until the authorized workflows, notice/consent, and support operations are ready.
 - Storage upload MIME/size metadata is not accepted as proof: the validation function reads stored bytes and checks file signatures and actual length. Signature detection does not establish that a document is authentic or belongs to the applicant; human review remains required.
 - Signed URLs are bearer credentials valid for 60 seconds and may be used by their holder until expiry. Limit issuance, protect responses, and assess rate limiting and access monitoring before production.
@@ -111,4 +111,10 @@ The source correction now validates bytes in memory, reserves a random server-ge
 
 Added a forward migration at `supabase/migrations/20261212000400_bind_passenger_validation_to_immutable_copy.sql` and regression coverage for the reservation/storage boundaries and endpoint race, authentication, ownership, failure paths, and idempotent cleanup. The migration has now been applied incrementally to the local database and the database suite passed. Passenger document collection remains disabled; do not enable it or deploy until the policy and operational launch blockers below are resolved.
 
-`node --test supabase/functions/_shared/passenger_documents.test.mjs` passed all 10 tests, including the replacement race, authenticated ownership, content rejection, service failures, and retry cleanup. Deno tests for both Edge Functions were not run because Deno is unavailable. The concurrency script needs updating to reserve its synthetic path before recording the receipt; it failed with `Active server-side document reservation not found`. The policy was confirmed disabled after cleanup. Database lint passed with no schema errors. This work remains a local work-in-progress checkpoint, not production approval.
+### Independent review follow-up — M-1 failure recovery
+
+The independent review identified a **Medium** issue: partial validation failures could leave validated objects in Storage and the server-side reservation active, blocking a retry until expiry. Migration `supabase/migrations/20261212000500_passenger_validation_failure_recovery.sql` adds the service-role-only `abort_passenger_document_validation` RPC. It locks the profile and application in the same order as reservation, receipt recording, and attachment; validates the full generated object path; returns false for an already-attached object; and clears only a matching reservation and receipt.
+
+The validation Edge Function now invokes abort after upload, receipt-recording, or attachment failures, including rejected asynchronous operations. It deletes the validated Storage object only after the database confirms abort; failures or uncertain cleanup return HTTP 503. Tests cover strict path validation, retry isolation, attached-object preservation, cleanup ordering, rejected service operations, and confirmed cleanup failures.
+
+Final local verification: all 6 pgTAP files passed (283 assertions), database lint passed, the concurrency harness passed, Node shared tests passed (11), and both Deno Edge Function suites passed (7 total). Deno type-check and formatting passed for all 8 Edge Function files. The policy remained disabled and no synthetic users, applications, documents, reservations, receipts, or Storage objects remained. This remains local-only work and is not production approval.

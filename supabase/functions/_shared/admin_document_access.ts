@@ -2,7 +2,8 @@ const SIGNED_URL_TTL_SECONDS = 60;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Headers":
+    "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Cache-Control": "no-store",
 };
@@ -26,7 +27,10 @@ export interface AdminDocumentClient {
   auth: {
     getUser(token: string): Promise<AuthResponse>;
   };
-  rpc(name: string, args: Record<string, string>): Promise<RpcResponse>;
+  rpc(
+    name: "record_passenger_document_access",
+    args: { p_document_id: string },
+  ): Promise<RpcResponse>;
   storage: {
     from(bucket: string): {
       createSignedUrl(
@@ -147,7 +151,10 @@ export function createAdminDocumentAccessHandler(
         download: true,
       });
     if (signedUrlError || !signedUrlData?.signedUrl) {
-      return jsonResponse({ error: "Document could not be made available" }, 503);
+      return jsonResponse(
+        { error: "Document could not be made available" },
+        503,
+      );
     }
 
     return jsonResponse({

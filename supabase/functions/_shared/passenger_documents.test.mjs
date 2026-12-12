@@ -218,6 +218,14 @@ test("validation attaches only a reserved server copy of the exact downloaded by
       assert.equal(args.p_content_sha256, await sha256Hex(sourceBytes));
       return true;
     },
+    abort: async () => {
+      operations.push("abort");
+      return true;
+    },
+    deleteValidated: async () => {
+      operations.push("delete-validated");
+      return true;
+    },
     deleteOriginal: async (path) => {
       operations.push("delete-original");
       assert.equal(path, "ce000000-0000-4000-8000-000000000001/ce000000-0000-4000-8000-000000000002/passenger/synthetic_identity_document/source.pdf");
@@ -380,6 +388,12 @@ test("validation returns the existing attachment and retries source cleanup idem
       record: async () => {
         throw new Error("an existing attachment needs no receipt");
       },
+      abort: async () => {
+        throw new Error("an existing attachment needs no abort");
+      },
+      deleteValidated: async () => {
+        throw new Error("an existing attachment must not be deleted");
+      },
       deleteOriginal: async () => {
         operations.push("delete-original");
         return true;
@@ -433,6 +447,8 @@ test("validation fails closed on invalid content and service failures", async ()
         reserve: async () => overrides.reserve ?? true,
         upload: async () => overrides.upload ?? true,
         record: async () => overrides.record ?? true,
+        abort: async () => overrides.abort === undefined ? true : overrides.abort,
+        deleteValidated: async () => overrides.deleteValidated ?? true,
         deleteOriginal: async () => overrides.deleteOriginal ?? true,
       }),
     });
@@ -470,4 +486,126 @@ test("validation fails closed on invalid content and service failures", async ()
     deleteOriginal: false,
   })(request());
   assert.equal(cleanupFailureResponse.status, 503);
+
+  const storageCleanupFailureResponse = await makeHandler({
+    bytes: new TextEncoder().encode("%PDF-1.7"),
+    record: false,
+    deleteValidated: false,
+  })(request());
+  assert.equal(storageCleanupFailureResponse.status, 503);
+
+  const abortRpcFailureResponse = await makeHandler({
+    bytes: new TextEncoder().encode("%PDF-1.7"),
+    upload: false,
+    abort: null,
+  })(request());
+  assert.equal(abortRpcFailureResponse.status, 503);
+});
+
+test("rejected validation and cleanup calls recover safely", async () => {
+  const request = () =>
+    new Request("http://localhost/validate-passenger-document", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        verification_id: "ce000000-0000-4000-8000-000000000002",
+        document_type: "synthetic_identity_document",
+        storage_path: "ce000000-0000-4000-8000-000000000001/ce000000-0000-4000-8000-000000000002/passenger/synthetic_identity_document/source.pdf",
+      }),
+    });
+
+  for (const failure of ["upload", "record", "attach"]) {
+    const calls = [];
+    const userClient = {
+      getUser: async () => "ce000000-0000-4000-8000-000000000001",
+      hasPendingApplication: async () => true,
+      findAttachedDocument: async () => null,
+      download: async () => new TextEncoder().encode("%PDF-1.7 synthetic"),
+      attach: async () => {
+        calls.push("attach");
+        if (failure === "attach") throw new Error("synthetic attach failure");
+        return "document-id";
+      },
+    };
+    const serviceClient = {
+      reserve: async () => true,
+      upload: async () => {
+        calls.push("upload");
+        if (failure === "upload") throw new Error("synthetic upload failure");
+        return true;
+      },
+      record: async () => {
+        calls.push("record");
+        if (failure === "record") throw new Error("synthetic receipt failure");
+        return true;
+      },
+      abort: async () => {
+        calls.push("abort");
+        return true;
+      },
+      deleteValidated: async () => {
+        calls.push("delete-validated");
+        return true;
+      },
+      deleteOriginal: async () => true,
+    };
+    const handler = createPassengerDocumentValidationHandler({
+      getEnvironment: () => "configured",
+      createUserClient: () => userClient,
+      createServiceClient: () => serviceClient,
+    });
+
+    const response = await handler(request());
+    const expectedStatus = failure === "upload"
+      ? 503
+      : failure === "record"
+      ? 422
+      : 409;
+    assert.equal(response.status, expectedStatus);
+    assert.deepEqual(calls.slice(-2), ["abort", "delete-validated"]);
+    assert.equal(calls.includes("delete-original"), false);
+  }
+
+  for (const cleanupFailure of ["abort", "deleteValidated"]) {
+    let validatedDeleteAttempted = false;
+    const handler = createPassengerDocumentValidationHandler({
+      getEnvironment: () => "configured",
+      createUserClient: () => ({
+        getUser: async () => "ce000000-0000-4000-8000-000000000001",
+        hasPendingApplication: async () => true,
+        findAttachedDocument: async () => null,
+        download: async () => new TextEncoder().encode("%PDF-1.7 synthetic"),
+        attach: async () => null,
+      }),
+      createServiceClient: () => ({
+        reserve: async () => true,
+        upload: async () => true,
+        record: async () => false,
+        abort: async () => {
+          if (cleanupFailure === "abort") {
+            throw new Error("synthetic abort failure");
+          }
+          return true;
+        },
+        deleteValidated: async () => {
+          validatedDeleteAttempted = true;
+          if (cleanupFailure === "deleteValidated") {
+            throw new Error("synthetic Storage failure");
+          }
+          return true;
+        },
+        deleteOriginal: async () => true,
+      }),
+    });
+
+    const response = await handler(request());
+    assert.equal(response.status, 503);
+    assert.equal(
+      validatedDeleteAttempted,
+      cleanupFailure === "deleteValidated",
+    );
+  }
 });

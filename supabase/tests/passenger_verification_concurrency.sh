@@ -153,13 +153,32 @@ if [[ -z "$START_A_ID" || "$START_A_ID" != "$START_B_ID" ]]; then
   exit 1
 fi
 
-db -v user_id="$USER_ID" -v verification_id="$START_A_ID" <<'SQL'
+VALIDATED_OBJECT_ID="$(new_uuid)"
+VALIDATED_PATH="${USER_ID}/${START_A_ID}/passenger/synthetic_identity_document/validated-${VALIDATED_OBJECT_ID}.pdf"
+
+db -v user_id="$USER_ID" -v verification_id="$START_A_ID" -v validated_path="$VALIDATED_PATH" <<'SQL'
+begin;
+select set_config(
+  'request.jwt.claims',
+  '{"role":"service_role"}',
+  true
+) \g /dev/null
+set local role service_role;
+select public.reserve_passenger_document_validation(
+  :'user_id'::uuid,
+  :'verification_id'::uuid,
+  'synthetic_identity_document',
+  :'validated_path'
+) \g /dev/null
+commit;
+SQL
+
+db -v user_id="$USER_ID" -v verification_id="$START_A_ID" -v validated_path="$VALIDATED_PATH" <<'SQL'
 begin;
 insert into storage.objects (bucket_id, name, owner, metadata)
 values (
   'identity-documents',
-  :'user_id' || '/' || :'verification_id' ||
-    '/passenger/synthetic_identity_document/concurrency.pdf',
+  :'validated_path',
   :'user_id'::uuid,
   '{"mimetype":"application/pdf","size":"8"}'::jsonb
 );
@@ -173,16 +192,15 @@ select public.record_passenger_document_validation(
   :'user_id'::uuid,
   :'verification_id'::uuid,
   'synthetic_identity_document',
-  :'user_id' || '/' || :'verification_id' ||
-    '/passenger/synthetic_identity_document/concurrency.pdf',
+  :'validated_path',
   'application/pdf',
   8,
   'b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2'
-);
+) \g /dev/null
 commit;
 SQL
 
-db -v user_id="$USER_ID" -v verification_id="$START_A_ID" <<'SQL'
+db -v user_id="$USER_ID" -v verification_id="$START_A_ID" -v validated_path="$VALIDATED_PATH" <<'SQL'
 begin;
 select set_config(
   'request.jwt.claims',
@@ -198,8 +216,7 @@ set local role authenticated;
 select public.attach_passenger_document(
   :'verification_id'::uuid,
   'synthetic_identity_document',
-  :'user_id' || '/' || :'verification_id' ||
-    '/passenger/synthetic_identity_document/concurrency.pdf',
+  :'validated_path',
   'application/pdf',
   8
 ) \g /dev/null

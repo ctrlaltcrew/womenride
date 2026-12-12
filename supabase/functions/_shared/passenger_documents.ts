@@ -29,7 +29,12 @@ export function isPassengerDocumentUploadKey(
   verificationId: string,
   documentType: string,
 ): boolean {
-  return isPassengerDocumentObjectKey(path, userId, verificationId, documentType) &&
+  return isPassengerDocumentObjectKey(
+    path,
+    userId,
+    verificationId,
+    documentType,
+  ) &&
     !path.split("/")[4].startsWith("validated-");
 }
 
@@ -78,9 +83,11 @@ export function detectPassengerDocumentMime(
 }
 
 export function sha256Hex(bytes: Uint8Array): Promise<string> {
-  return crypto.subtle.digest("SHA-256", bytes).then((digest) =>
-    Array.from(new Uint8Array(digest), (byte) =>
-      byte.toString(16).padStart(2, "0")
+  const bufferCopy = new Uint8Array(bytes);
+  return crypto.subtle.digest("SHA-256", bufferCopy).then((digest) =>
+    Array.from(
+      new Uint8Array(digest),
+      (byte) => byte.toString(16).padStart(2, "0"),
     ).join("")
   );
 }

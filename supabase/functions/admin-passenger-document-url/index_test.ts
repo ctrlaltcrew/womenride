@@ -1,4 +1,7 @@
-import { createAdminDocumentAccessHandler, type AdminDocumentClient } from "../_shared/admin_document_access.ts";
+import {
+  type AdminDocumentClient,
+  createAdminDocumentAccessHandler,
+} from "../_shared/admin_document_access.ts";
 
 const documentId = "ce000000-0000-4000-8000-000000000001";
 

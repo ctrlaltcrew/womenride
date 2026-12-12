@@ -1,4 +1,5 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import type { PassengerEdgeDatabase } from "../_shared/passenger_database.ts";
 import {
   createPassengerDocumentValidationHandler,
   type PassengerDocumentValidationServiceClient,
@@ -7,7 +8,7 @@ import {
 import type { PassengerDocumentMime } from "../_shared/passenger_documents.ts";
 
 function requireUserClient(
-  client: ReturnType<typeof createClient>,
+  client: SupabaseClient<PassengerEdgeDatabase>,
 ): PassengerDocumentValidationUserClient {
   return {
     getUser: async (token) => {
@@ -42,9 +43,7 @@ function requireUserClient(
       const { data, error } = await client.storage
         .from("identity-documents")
         .download(path);
-      return error || !data
-        ? null
-        : new Uint8Array(await data.arrayBuffer());
+      return error || !data ? null : new Uint8Array(await data.arrayBuffer());
     },
     attach: async (verificationId, documentType, path, mimeType, byteSize) => {
       const { data, error } = await client.rpc("attach_passenger_document", {
@@ -59,8 +58,18 @@ function requireUserClient(
   };
 }
 
+async function removeStorageObject(
+  client: SupabaseClient<PassengerEdgeDatabase>,
+  path: string,
+): Promise<boolean> {
+  const { error } = await client.storage
+    .from("identity-documents")
+    .remove([path]);
+  return !error;
+}
+
 function requireServiceClient(
-  client: ReturnType<typeof createClient>,
+  client: SupabaseClient<PassengerEdgeDatabase>,
 ): PassengerDocumentValidationServiceClient {
   return {
     reserve: async (args) => {
@@ -83,12 +92,15 @@ function requireServiceClient(
       );
       return !error;
     },
-    deleteOriginal: async (path) => {
-      const { error } = await client.storage
-        .from("identity-documents")
-        .remove([path]);
-      return !error;
+    abort: async (args) => {
+      const { data, error } = await client.rpc(
+        "abort_passenger_document_validation",
+        args,
+      );
+      return error || typeof data !== "boolean" ? null : data;
     },
+    deleteValidated: (path) => removeStorageObject(client, path),
+    deleteOriginal: (path) => removeStorageObject(client, path),
   };
 }
 
@@ -96,14 +108,14 @@ export const handler = createPassengerDocumentValidationHandler({
   getEnvironment: (name) => Deno.env.get(name),
   createUserClient: (url, anonKey, token) =>
     requireUserClient(
-      createClient(url, anonKey, {
+      createClient<PassengerEdgeDatabase>(url, anonKey, {
         auth: { autoRefreshToken: false, persistSession: false },
         global: { headers: { Authorization: `Bearer ${token}` } },
       }),
     ),
   createServiceClient: (url, serviceKey) =>
     requireServiceClient(
-      createClient(url, serviceKey, {
+      createClient<PassengerEdgeDatabase>(url, serviceKey, {
         auth: { autoRefreshToken: false, persistSession: false },
       }),
     ),

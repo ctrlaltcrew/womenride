@@ -3,8 +3,8 @@ import {
   isPassengerDocumentObjectKey,
   isPassengerDocumentUploadKey,
   MAX_PASSENGER_DOCUMENT_BYTES,
-  sha256Hex,
   type PassengerDocumentMime,
+  sha256Hex,
 } from "./passenger_documents.ts";
 
 type DocumentRequest = {
@@ -30,7 +30,10 @@ type ReservationArguments = Pick<
 
 export interface PassengerDocumentValidationUserClient {
   getUser(token: string): Promise<string | null>;
-  hasPendingApplication(userId: string, verificationId: string): Promise<boolean>;
+  hasPendingApplication(
+    userId: string,
+    verificationId: string,
+  ): Promise<boolean>;
   findAttachedDocument(
     userId: string,
     verificationId: string,
@@ -48,8 +51,14 @@ export interface PassengerDocumentValidationUserClient {
 
 export interface PassengerDocumentValidationServiceClient {
   reserve(args: ReservationArguments): Promise<boolean>;
-  upload(path: string, bytes: Uint8Array, mimeType: PassengerDocumentMime): Promise<boolean>;
+  upload(
+    path: string,
+    bytes: Uint8Array,
+    mimeType: PassengerDocumentMime,
+  ): Promise<boolean>;
   record(args: ValidationArguments): Promise<boolean>;
+  abort(args: ReservationArguments): Promise<boolean | null>;
+  deleteValidated(path: string): Promise<boolean>;
   deleteOriginal(path: string): Promise<boolean>;
 }
 
@@ -68,7 +77,8 @@ interface HandlerDependencies {
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Headers":
+    "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Cache-Control": "no-store",
 };
@@ -82,6 +92,84 @@ const extensionByMime: Record<PassengerDocumentMime, string> = {
 
 function jsonResponse(body: unknown, status: number): Response {
   return Response.json(body, { status, headers: corsHeaders });
+}
+
+async function recoverFailedValidation(options: {
+  serviceClient: PassengerDocumentValidationServiceClient;
+  userClient: PassengerDocumentValidationUserClient;
+  userId: string;
+  documentRequest: DocumentRequest;
+  reservation: ReservationArguments;
+  failureError: string;
+  failureStatus: number;
+}): Promise<Response> {
+  const {
+    serviceClient,
+    userClient,
+    userId,
+    documentRequest,
+    reservation,
+    failureError,
+    failureStatus,
+  } = options;
+
+  let aborted: boolean | null;
+  try {
+    aborted = await serviceClient.abort(reservation);
+  } catch {
+    aborted = null;
+  }
+  if (aborted === null) {
+    return jsonResponse(
+      { error: "Validated document cleanup is incomplete" },
+      503,
+    );
+  }
+
+  if (!aborted) {
+    try {
+      const existingDocumentId = await userClient.findAttachedDocument(
+        userId,
+        documentRequest.verification_id,
+        documentRequest.document_type,
+      );
+      if (existingDocumentId) {
+        if (!await serviceClient.deleteOriginal(documentRequest.storage_path)) {
+          return jsonResponse(
+            { error: "Original upload cleanup is incomplete" },
+            503,
+          );
+        }
+        return jsonResponse({ document_id: existingDocumentId }, 200);
+      }
+    } catch {
+      return jsonResponse(
+        { error: "Validated document cleanup is incomplete" },
+        503,
+      );
+    }
+    return jsonResponse(
+      { error: "Validated document cleanup is incomplete" },
+      503,
+    );
+  }
+
+  let validatedObjectDeleted = false;
+  try {
+    validatedObjectDeleted = await serviceClient.deleteValidated(
+      reservation.p_storage_path,
+    );
+  } catch {
+    validatedObjectDeleted = false;
+  }
+  if (!validatedObjectDeleted) {
+    return jsonResponse(
+      { error: "Validated document cleanup is incomplete" },
+      503,
+    );
+  }
+
+  return jsonResponse({ error: failureError }, failureStatus);
 }
 
 function parseDocumentRequest(body: unknown): DocumentRequest | null {
@@ -176,8 +264,19 @@ export function createPassengerDocumentValidationHandler(
         supabaseUrl,
         serviceKey,
       );
-      if (!await serviceClient.deleteOriginal(documentRequest.storage_path)) {
-        return jsonResponse({ error: "Original upload cleanup is incomplete" }, 503);
+      let originalObjectDeleted = false;
+      try {
+        originalObjectDeleted = await serviceClient.deleteOriginal(
+          documentRequest.storage_path,
+        );
+      } catch {
+        originalObjectDeleted = false;
+      }
+      if (!originalObjectDeleted) {
+        return jsonResponse(
+          { error: "Original upload cleanup is incomplete" },
+          503,
+        );
       }
       return jsonResponse({ document_id: existingDocumentId }, 200);
     }
@@ -187,7 +286,10 @@ export function createPassengerDocumentValidationHandler(
       documentRequest.verification_id,
     );
     if (!applicationExists) {
-      return jsonResponse({ error: "Pending passenger application not found" }, 403);
+      return jsonResponse(
+        { error: "Pending passenger application not found" },
+        403,
+      );
     }
 
     const bytes = await userClient.download(documentRequest.storage_path);
@@ -195,16 +297,22 @@ export function createPassengerDocumentValidationHandler(
       return jsonResponse({ error: "Owned document object not found" }, 403);
     }
 
-    if (bytes.byteLength === 0 || bytes.byteLength > MAX_PASSENGER_DOCUMENT_BYTES) {
+    if (
+      bytes.byteLength === 0 || bytes.byteLength > MAX_PASSENGER_DOCUMENT_BYTES
+    ) {
       return jsonResponse({ error: "Document size is invalid" }, 413);
     }
 
     const mimeType = detectPassengerDocumentMime(bytes);
     if (!mimeType) {
-      return jsonResponse({ error: "Document content type is unsupported" }, 415);
+      return jsonResponse(
+        { error: "Document content type is unsupported" },
+        415,
+      );
     }
 
-    const validatedPath = `${userId}/${documentRequest.verification_id}/passenger/` +
+    const validatedPath =
+      `${userId}/${documentRequest.verification_id}/passenger/` +
       `${documentRequest.document_type}/validated-${crypto.randomUUID()}.` +
       extensionByMime[mimeType];
     if (
@@ -233,33 +341,103 @@ export function createPassengerDocumentValidationHandler(
     }
 
     const immutableBytes = bytes.slice();
-    if (!await serviceClient.upload(validatedPath, immutableBytes, mimeType)) {
-      return jsonResponse({ error: "Validated document could not be stored" }, 503);
+    let uploaded = false;
+    try {
+      uploaded = await serviceClient.upload(
+        validatedPath,
+        immutableBytes,
+        mimeType,
+      );
+    } catch {
+      uploaded = false;
+    }
+    if (!uploaded) {
+      return await recoverFailedValidation({
+        serviceClient,
+        userClient,
+        userId,
+        documentRequest,
+        reservation,
+        failureError: "Validated document could not be stored",
+        failureStatus: 503,
+      });
     }
 
+    let contentSha256: string;
+    try {
+      contentSha256 = await sha256Hex(immutableBytes);
+    } catch {
+      return await recoverFailedValidation({
+        serviceClient,
+        userClient,
+        userId,
+        documentRequest,
+        reservation,
+        failureError: "Document validation could not be recorded",
+        failureStatus: 503,
+      });
+    }
     const validation: ValidationArguments = {
       ...reservation,
       p_mime_type: mimeType,
       p_byte_size: immutableBytes.byteLength,
-      p_content_sha256: await sha256Hex(immutableBytes),
+      p_content_sha256: contentSha256,
     };
-    if (!await serviceClient.record(validation)) {
-      return jsonResponse({ error: "Document validation could not be recorded" }, 422);
+    let recorded = false;
+    try {
+      recorded = await serviceClient.record(validation);
+    } catch {
+      recorded = false;
+    }
+    if (!recorded) {
+      return await recoverFailedValidation({
+        serviceClient,
+        userClient,
+        userId,
+        documentRequest,
+        reservation,
+        failureError: "Document validation could not be recorded",
+        failureStatus: 422,
+      });
     }
 
-    const documentId = await userClient.attach(
-      documentRequest.verification_id,
-      documentRequest.document_type,
-      validatedPath,
-      mimeType,
-      immutableBytes.byteLength,
-    );
+    let documentId: string | null;
+    try {
+      documentId = await userClient.attach(
+        documentRequest.verification_id,
+        documentRequest.document_type,
+        validatedPath,
+        mimeType,
+        immutableBytes.byteLength,
+      );
+    } catch {
+      documentId = null;
+    }
     if (!documentId) {
-      return jsonResponse({ error: "Validated document could not be attached" }, 409);
+      return await recoverFailedValidation({
+        serviceClient,
+        userClient,
+        userId,
+        documentRequest,
+        reservation,
+        failureError: "Validated document could not be attached",
+        failureStatus: 409,
+      });
     }
 
-    if (!await serviceClient.deleteOriginal(documentRequest.storage_path)) {
-      return jsonResponse({ error: "Original upload cleanup is incomplete" }, 503);
+    let originalObjectDeleted = false;
+    try {
+      originalObjectDeleted = await serviceClient.deleteOriginal(
+        documentRequest.storage_path,
+      );
+    } catch {
+      originalObjectDeleted = false;
+    }
+    if (!originalObjectDeleted) {
+      return jsonResponse(
+        { error: "Original upload cleanup is incomplete" },
+        503,
+      );
     }
 
     return jsonResponse({ document_id: documentId }, 201);
