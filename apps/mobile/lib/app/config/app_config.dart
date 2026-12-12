@@ -59,8 +59,11 @@ class AppConfig {
   final String defaultLocaleCode;
 
   /// True only when non-placeholder Supabase public client values are provided.
-  bool get isSupabaseConfigured =>
-      supabaseUrl.isNotEmpty &&
-      supabaseAnonKey.isNotEmpty &&
-      Uri.tryParse(supabaseUrl)?.hasScheme == true;
+  bool get isSupabaseConfigured {
+    final uri = Uri.tryParse(supabaseUrl);
+    return supabaseAnonKey.isNotEmpty &&
+        uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
 }

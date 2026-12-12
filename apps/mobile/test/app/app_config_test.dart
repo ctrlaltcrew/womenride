@@ -20,7 +20,7 @@ void main() {
     });
 
     test(
-      'validates Supabase configuration requires scheme and non-empty key',
+      'validates Supabase configuration requires an HTTP URL and public key',
       () {
         const missingKey = AppConfig(
           environment: AppEnvironment.development,
@@ -37,6 +37,22 @@ void main() {
           defaultLocaleCode: 'en',
         );
         expect(invalidUrl.isSupabaseConfigured, isFalse);
+
+        const missingHost = AppConfig(
+          environment: AppEnvironment.development,
+          supabaseUrl: 'https://',
+          supabaseAnonKey: 'public-anon-placeholder',
+          defaultLocaleCode: 'en',
+        );
+        expect(missingHost.isSupabaseConfigured, isFalse);
+
+        const unsupportedScheme = AppConfig(
+          environment: AppEnvironment.development,
+          supabaseUrl: 'ftp://example.supabase.co',
+          supabaseAnonKey: 'public-anon-placeholder',
+          defaultLocaleCode: 'en',
+        );
+        expect(unsupportedScheme.isSupabaseConfigured, isFalse);
 
         const configured = AppConfig(
           environment: AppEnvironment.staging,

@@ -9,58 +9,80 @@ void main() {
   group('resolveRoleRedirect', () {
     test('redirects deep links to role entry when no role is selected', () {
       expect(
-        resolveRoleRedirect(currentLocation: AppRoutes.roleEntry, role: null),
+        resolveRoleRedirect(
+          currentLocation: AppRoutes.roleEntry,
+          role: null,
+          isAuthenticated: false,
+        ),
         isNull,
       );
       expect(
         resolveRoleRedirect(
           currentLocation: AppRoutes.passengerHome,
           role: null,
+          isAuthenticated: false,
         ),
         AppRoutes.roleEntry,
-      );
-      expect(
-        resolveRoleRedirect(currentLocation: AppRoutes.driverHome, role: null),
-        AppRoutes.roleEntry,
-      );
-    });
-
-    test('enforces passenger role boundary on navigation routes', () {
-      expect(
-        resolveRoleRedirect(
-          currentLocation: AppRoutes.roleEntry,
-          role: UserRole.passenger,
-        ),
-        AppRoutes.passengerHome,
       );
       expect(
         resolveRoleRedirect(
           currentLocation: AppRoutes.driverHome,
-          role: UserRole.passenger,
+          role: null,
+          isAuthenticated: true,
         ),
-        AppRoutes.passengerHome,
+        AppRoutes.roleEntry,
+      );
+    });
+
+    test('requires authentication before entering the passenger workspace', () {
+      expect(
+        resolveRoleRedirect(
+          currentLocation: AppRoutes.roleEntry,
+          role: UserRole.passenger,
+          isAuthenticated: false,
+        ),
+        AppRoutes.auth,
+      );
+      expect(
+        resolveRoleRedirect(
+          currentLocation: AppRoutes.auth,
+          role: UserRole.passenger,
+          isAuthenticated: false,
+        ),
+        isNull,
       );
       expect(
         resolveRoleRedirect(
           currentLocation: AppRoutes.passengerHome,
           role: UserRole.passenger,
+          isAuthenticated: true,
         ),
         isNull,
       );
+      expect(
+        resolveRoleRedirect(
+          currentLocation: AppRoutes.passengerHome,
+          role: UserRole.passenger,
+          isAuthenticated: false,
+        ),
+        AppRoutes.auth,
+      );
     });
 
-    test('enforces driver role boundary on navigation routes', () {
+    test('enforces the selected role after authentication', () {
       expect(
         resolveRoleRedirect(
           currentLocation: AppRoutes.roleEntry,
           role: UserRole.driver,
+          isAuthenticated: true,
         ),
         AppRoutes.driverHome,
       );
       expect(
         resolveRoleRedirect(
-          currentLocation: AppRoutes.passengerHome,
+          currentLocation: AppRoutes.auth,
           role: UserRole.driver,
+          isAuthenticated: true,
         ),
         AppRoutes.driverHome,
       );
@@ -68,8 +90,17 @@ void main() {
         resolveRoleRedirect(
           currentLocation: AppRoutes.driverHome,
           role: UserRole.driver,
+          isAuthenticated: true,
         ),
         isNull,
+      );
+      expect(
+        resolveRoleRedirect(
+          currentLocation: AppRoutes.driverHome,
+          role: UserRole.passenger,
+          isAuthenticated: true,
+        ),
+        AppRoutes.passengerHome,
       );
     });
   });

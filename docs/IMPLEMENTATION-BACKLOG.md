@@ -49,8 +49,13 @@
 - Added a follow-up hardening migration and Edge Function tests after an independent review identified a validation/attachment race. The migration has been applied incrementally to the local database.
 - Resolved the M-1 recovery finding with service-role-only `abort_passenger_document_validation`: it locks the profile and application consistently with attach/record operations, validates the complete server-generated path, preserves attached objects, and clears only a matching reservation/receipt. Failed upload, receipt recording, or attachment now aborts database state before attempting validated-object deletion; unconfirmed cleanup returns HTTP 503.
 - Latest local validation: all 6 pgTAP files passed (283 assertions), database lint passed, the concurrency harness passed, Node shared tests passed (11), and both Deno Edge Function suites passed (7 total). Deno type-check and formatting passed for all 8 Edge Function files. The policy remained disabled and all synthetic records and objects were removed after tests.
-- No government identity verification, AI-based identity/gender inference, paid provider, Flutter flow, or admin UI is implemented.
+- No government identity verification, AI-based identity/gender inference, paid provider, Flutter verification flow, or admin UI is implemented.
 - Remaining before launch: approve lawful eligibility and minimum evidence requirements; implement and test automated retention/deletion; complete live Edge Runtime integration tests, rate limiting, and a non-wildcard CORS policy; implement Flutter and authorized admin workflows; close the remaining conditional security-review and operational readiness items.
+
+### Phase 2.5 — Mobile account onboarding
+- Implement email/password registration and sign-in, session-aware role routing, sign-out, and read-only display of the authenticated user's profile and verification status.
+- Keep passenger document collection disabled; this phase does not create verification applications or call verification-start workflows.
+- Local Flutter analysis and widget/unit tests pass. Production email-delivery configuration remains pending.
 
 ## Milestone 4 — Live trip
 - Add driver availability and privacy-preserving location updates.
